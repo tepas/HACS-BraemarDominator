@@ -1,9 +1,9 @@
 {
   "domain": "gree",
-  "name": "Gree A/C",
+  "name": "Braemar Dominator",
   "version": "2.3.1",
-  "documentation": "https://github.com/RobHofmann/HomeAssistant-GreeClimateComponent",
+  "documentation": "https://github.com/tepas/HACS-BraemarDominator",
   "dependencies": [],
-  "codeowners": ["@robhofmann"],
+  "codeowners": ["@tepas"],
   "requirements": ["pycryptodome"]
 }
