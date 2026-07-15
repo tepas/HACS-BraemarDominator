@@ -28,6 +28,11 @@ from .entity import GreeEntity, GreeEntityDescription
 _LOGGER = logging.getLogger(__name__)
 
 
+def _is_zone_device(device) -> bool:
+    """Ducted multi-zone controller/zone units don't have these wall-split comfort features."""
+    return getattr(device, "_zone_role", None) is not None
+
+
 @dataclass
 class GreeSwitchEntityDescription(GreeEntityDescription, SwitchEntityDescription):
     """Describes Gree Switch entity."""
@@ -94,25 +99,28 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         icon="mdi:fan",
         value_fn=lambda device: device._acOptions.get("Blo") == 1,
         set_fn=_set_xfan,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
     GreeSwitchEntityDescription(
         property_key="lights",
         icon="mdi:lightbulb",
         value_fn=lambda device: device._acOptions.get("Lig") == 1,
         set_fn=_set_lights,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
     GreeSwitchEntityDescription(
         property_key="health",
         icon="mdi:shield-check",
         value_fn=lambda device: device._acOptions.get("Health") == 1,
         set_fn=_set_health,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
     GreeSwitchEntityDescription(
         property_key="powersave",
         icon="mdi:leaf",
         value_fn=lambda device: device._acOptions.get("SvSt") == 1,
         set_fn=_set_powersave,
-        exists_fn=lambda description, device: HVACMode.COOL in device._hvac_modes,
+        exists_fn=lambda description, device: not _is_zone_device(device) and HVACMode.COOL in device._hvac_modes,
         available_fn=lambda device: device._hvac_mode == HVACMode.COOL,
     ),
     GreeSwitchEntityDescription(
@@ -120,7 +128,7 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         icon="mdi:thermometer-low",
         value_fn=lambda device: device._acOptions.get("StHt") == 1,
         set_fn=_set_eightdegheat,
-        exists_fn=lambda description, device: HVACMode.HEAT in device._hvac_modes,
+        exists_fn=lambda description, device: not _is_zone_device(device) and HVACMode.HEAT in device._hvac_modes,
         available_fn=lambda device: device._hvac_mode == HVACMode.HEAT,
     ),
     GreeSwitchEntityDescription(
@@ -128,6 +136,7 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         icon="mdi:sleep",
         value_fn=lambda device: device._acOptions.get("SwhSlp") == 1 and device._acOptions.get("SlpMod") == 1,
         set_fn=_set_sleep,
+        exists_fn=lambda description, device: not _is_zone_device(device),
         available_fn=lambda device: device._hvac_mode in (HVACMode.COOL, HVACMode.HEAT),
     ),
     GreeSwitchEntityDescription(
@@ -135,12 +144,14 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         icon="mdi:air-filter",
         value_fn=lambda device: device._acOptions.get("Air") == 1,
         set_fn=_set_air,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
     GreeSwitchEntityDescription(
         property_key="anti_direct_blow",
         icon="mdi:weather-windy",
         value_fn=lambda device: device._acOptions.get("AntiDirectBlow") == 1,
         set_fn=_set_anti_direct_blow,
+        exists_fn=lambda description, device: not _is_zone_device(device),
         available_fn=lambda device: getattr(device, "_has_anti_direct_blow", False),
     ),
     GreeSwitchEntityDescription(
@@ -148,6 +159,7 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         icon="mdi:lightbulb-on",
         value_fn=lambda device: device._acOptions.get("LigSen") == 0,  # LigSen=0 means sensor is active
         set_fn=_set_light_sensor,
+        exists_fn=lambda description, device: not _is_zone_device(device),
         available_fn=lambda device: getattr(device, "_has_light_sensor", False),
     ),
     # These entities are not kept in the climate device
@@ -158,6 +170,7 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         set_fn=_set_auto_xfan,
         restore_state=True,
         entity_category=EntityCategory.CONFIG,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
     GreeSwitchEntityDescription(
         property_key="auto_light",
@@ -166,6 +179,7 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         set_fn=_set_auto_light,
         restore_state=True,
         entity_category=EntityCategory.CONFIG,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
     GreeSwitchEntityDescription(
         property_key="beeper",
@@ -173,6 +187,7 @@ SWITCHES: tuple[GreeSwitchEntityDescription, ...] = (
         value_fn=lambda device: getattr(device, "_beeper_enabled", True),
         set_fn=_set_beeper,
         restore_state=True,
+        exists_fn=lambda description, device: not _is_zone_device(device),
     ),
 )
 
