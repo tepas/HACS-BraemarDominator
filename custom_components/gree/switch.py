@@ -22,6 +22,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 # Local imports
+from .const import DOMAIN
 from .entity import GreeEntity, GreeEntityDescription
 
 _LOGGER = logging.getLogger(__name__)
@@ -182,7 +183,10 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Gree switch based on a config entry."""
-    async_add_entities(GreeSwitchEntity(hass, entry, description) for description in SWITCHES)
+    entry_data = hass.data[DOMAIN][entry.entry_id]
+    device = entry_data["device"]
+
+    async_add_entities(GreeSwitchEntity(hass, entry, description) for description in SWITCHES if description.exists_fn(description, device))
 
 
 class GreeSwitchEntity(GreeEntity, SwitchEntity, RestoreEntity):
