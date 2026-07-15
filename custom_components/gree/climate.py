@@ -52,6 +52,11 @@ from .const import (
     CONF_ENCRYPTION_VERSION,
     CONF_DISABLE_AVAILABLE_CHECK,
     CONF_TEMP_SENSOR_OFFSET,
+    CONF_ZONE_ROLE,
+    ZONE_ROLE_CONTROLLER,
+    ZONE_ROLE_ZONE,
+    ZONE_HVAC_MODES,
+    ZONE_OPTIONS_TO_FETCH,
 )
 from .gree_protocol import Pad, FetchResult, GetDeviceKey, GetGCMCipher, EncryptGCM, GetDeviceKeyGCM
 from .helpers import TempOffsetResolver, gree_f_to_c, gree_c_to_f, encode_temp_c, decode_temp_c
@@ -70,19 +75,33 @@ async def create_gree_device(hass, config):
     port = config.get(CONF_PORT, DEFAULT_PORT)
     mac_addr = config.get(CONF_MAC).encode().replace(b":", b"")
 
+    zone_role = config.get(CONF_ZONE_ROLE)
+
     chm = config.get(CONF_HVAC_MODES)
-    hvac_modes = [getattr(HVACMode, mode.upper()) for mode in (chm if chm is not None else DEFAULT_HVAC_MODES)]
+    if zone_role == ZONE_ROLE_ZONE:
+        # A single zone of a ducted multi-zone system only turns on/off and sets its
+        # own target temperature; the controller unit owns mode/fan for the system.
+        hvac_modes = [getattr(HVACMode, mode.upper()) for mode in ZONE_HVAC_MODES]
+    else:
+        hvac_modes = [getattr(HVACMode, mode.upper()) for mode in (chm if chm is not None else DEFAULT_HVAC_MODES)]
 
     cfm = config.get(CONF_FAN_MODES)
     fan_modes = cfm if cfm is not None else DEFAULT_FAN_MODES
-    csm = config.get(CONF_SWING_MODES)
-    swing_modes = csm if csm is not None else DEFAULT_SWING_MODES
-    cshm = config.get(CONF_SWING_HORIZONTAL_MODES)
-    swing_horizontal_modes = cshm if cshm is not None else DEFAULT_SWING_HORIZONTAL_MODES
+    if zone_role is not None:
+        # Ducted zone systems don't support swing.
+        swing_modes = None
+        swing_horizontal_modes = None
+    else:
+        csm = config.get(CONF_SWING_MODES)
+        swing_modes = csm if csm is not None else DEFAULT_SWING_MODES
+        cshm = config.get(CONF_SWING_HORIZONTAL_MODES)
+        swing_horizontal_modes = cshm if cshm is not None else DEFAULT_SWING_HORIZONTAL_MODES
     encryption_key = config.get(CONF_ENCRYPTION_KEY)
     uid = config.get(CONF_UID)
     encryption_version = config.get(CONF_ENCRYPTION_VERSION, 1)
-    disable_available_check = config.get(CONF_DISABLE_AVAILABLE_CHECK, False)
+    # Availability detection has proven unreliable on ducted zone hardware, so default
+    # it off for zone/controller entries unless the user has explicitly set it.
+    disable_available_check = config.get(CONF_DISABLE_AVAILABLE_CHECK, zone_role is not None)
     temp_sensor_offset = config.get(CONF_TEMP_SENSOR_OFFSET)
 
     return GreeClimate(
@@ -100,6 +119,7 @@ async def create_gree_device(hass, config):
         encryption_key,
         uid,
         temp_sensor_offset,
+        zone_role,
     )
 
 
@@ -143,11 +163,13 @@ class GreeClimate(ClimateEntity):
         encryption_key=None,
         uid=None,
         temp_sensor_offset=None,
+        zone_role=None,
     ):
         _LOGGER.info(f"{name}: Initializing Gree climate device")
 
         self.hass = hass
         self._name = name
+        self._zone_role = zone_role
         self._ip_addr = ip_addr
         self._port = port
         mac_addr_str = mac_addr.decode("utf-8").lower()
@@ -218,28 +240,35 @@ class GreeClimate(ClimateEntity):
         else:
             self._uid = 0
 
-        self._acOptions = {
-            "Pow": None,
-            "Mod": None,
-            "SetTem": None,
-            "WdSpd": None,
-            "Air": None,
-            "Blo": None,
-            "Health": None,
-            "SwhSlp": None,
-            "Lig": None,
-            "SwingLfRig": None,
-            "SwUpDn": None,
-            "Quiet": None,
-            "Tur": None,
-            "StHt": None,
-            "TemUn": None,
-            "HeatCoolType": None,
-            "TemRec": None,
-            "SvSt": None,
-            "SlpMod": None,
-        }
-        self._optionsToFetch = ["Pow", "Mod", "SetTem", "WdSpd", "Air", "Blo", "Health", "SwhSlp", "Lig", "SwingLfRig", "SwUpDn", "Quiet", "Tur", "StHt", "TemUn", "HeatCoolType", "TemRec", "SvSt", "SlpMod"]
+        if self._zone_role is not None:
+            # Ducted multi-zone systems report a different property vocabulary than
+            # wall-split units (no lights/xfan/health/swing/etc, and temperature is
+            # encoded as StTem rather than SetTem).
+            self._acOptions = {key: None for key in ZONE_OPTIONS_TO_FETCH}
+            self._optionsToFetch = list(ZONE_OPTIONS_TO_FETCH)
+        else:
+            self._acOptions = {
+                "Pow": None,
+                "Mod": None,
+                "SetTem": None,
+                "WdSpd": None,
+                "Air": None,
+                "Blo": None,
+                "Health": None,
+                "SwhSlp": None,
+                "Lig": None,
+                "SwingLfRig": None,
+                "SwUpDn": None,
+                "Quiet": None,
+                "Tur": None,
+                "StHt": None,
+                "TemUn": None,
+                "HeatCoolType": None,
+                "TemRec": None,
+                "SvSt": None,
+                "SlpMod": None,
+            }
+            self._optionsToFetch = ["Pow", "Mod", "SetTem", "WdSpd", "Air", "Blo", "Health", "SwhSlp", "Lig", "SwingLfRig", "SwUpDn", "Quiet", "Tur", "StHt", "TemUn", "HeatCoolType", "TemRec", "SvSt", "SlpMod"]
 
         # Initialize auto switches
         self._auto_light = False
@@ -282,7 +311,14 @@ class GreeClimate(ClimateEntity):
         return acOptions
 
     async def SendStateToAc(self):
-        opt_list = ["Pow", "Mod", "SetTem", "WdSpd", "Air", "Blo", "Health", "SwhSlp", "Lig", "SwingLfRig", "SwUpDn", "Quiet", "Tur", "StHt", "TemUn", "HeatCoolType", "TemRec", "SvSt", "SlpMod", "AntiDirectBlow", "LigSen"]
+        if self._zone_role == ZONE_ROLE_CONTROLLER:
+            # The controller owns power/mode/fan speed for the whole ducted system.
+            opt_list = ["Pow", "Mod", "WdSpd"]
+        elif self._zone_role == ZONE_ROLE_ZONE:
+            # A zone only turns on/off and sets its own target temperature.
+            opt_list = ["Pow", "StTem"]
+        else:
+            opt_list = ["Pow", "Mod", "SetTem", "WdSpd", "Air", "Blo", "Health", "SwhSlp", "Lig", "SwingLfRig", "SwUpDn", "Quiet", "Tur", "StHt", "TemUn", "HeatCoolType", "TemRec", "SvSt", "SlpMod", "AntiDirectBlow", "LigSen"]
 
         # Collect values from _acOptions
         p_values = [self._acOptions.get(k) for k in opt_list]
@@ -295,15 +331,18 @@ class GreeClimate(ClimateEntity):
                 filtered_opt.append(f'"{name}"')
                 filtered_p.append(str(val))
 
-        buzzer_command_value = 0 if self._beeper_enabled else 1
-        filtered_opt.append('"Buzzer_ON_OFF"')
-        filtered_p.append(str(buzzer_command_value))
+        if self._zone_role is None:
+            # Beeper control is unconfirmed on ducted zone hardware, so it's left out
+            # for controller/zone entries rather than sent speculatively.
+            buzzer_command_value = 0 if self._beeper_enabled else 1
+            filtered_opt.append('"Buzzer_ON_OFF"')
+            filtered_p.append(str(buzzer_command_value))
 
-        # Newer firmwares use this, not inverted
-        filtered_opt.append('"BuzzerCtrl"')
-        filtered_p.append(str(1 if self._beeper_enabled else 0))
+            # Newer firmwares use this, not inverted
+            filtered_opt.append('"BuzzerCtrl"')
+            filtered_p.append(str(1 if self._beeper_enabled else 0))
 
-        _LOGGER.debug(f"{self._name}: Sending command with beeper {'enabled' if self._beeper_enabled else 'disabled'} (buzzer={buzzer_command_value})")
+            _LOGGER.debug(f"{self._name}: Sending command with beeper {'enabled' if self._beeper_enabled else 'disabled'} (buzzer={buzzer_command_value})")
 
         statePackJson = '{"opt":[' + ",".join(filtered_opt) + '],"p":[' + ",".join(filtered_p) + '],"t":"cmd","sub":"' + self._sub_mac_addr + '"}'
 
@@ -318,6 +357,13 @@ class GreeClimate(ClimateEntity):
         _LOGGER.debug(f"{self._name}: Command sent successfully: {str(result)}")
 
     def UpdateHATargetTemperature(self):
+        # Ducted zone systems encode target temperature as StTem (Celsius-only, no 8°C
+        # heat mode) rather than the wall-split SetTem/TemRec/Fahrenheit scheme.
+        if "StTem" in self._acOptions:
+            self._target_temperature = float(self._acOptions["StTem"]) + 16
+            _LOGGER.debug(f"{self._name}: Target temperature set to {self._target_temperature}°C from StTem")
+            return
+
         # Sync set temperature to HA. If 8℃ heating is active we set the temp in HA to 8℃ so that it shows the same as the AC display.
         if self._acOptions["StHt"] and (int(self._acOptions["StHt"]) == 1):
             self._target_temperature = 8
@@ -342,6 +388,9 @@ class GreeClimate(ClimateEntity):
         # Sync current HVAC operation mode to HA
         if self._acOptions["Pow"] == 0:
             self._hvac_mode = HVACMode.OFF
+        elif self._zone_role == ZONE_ROLE_ZONE:
+            # Mode is owned by the controller unit, not by an individual zone.
+            self._hvac_mode = HVACMode.AUTO
         else:
             for key, value in MODES_MAPPING.get("Mod").items():
                 if value == (self._acOptions["Mod"]):
@@ -349,28 +398,32 @@ class GreeClimate(ClimateEntity):
         _LOGGER.debug(f"{self._name}: HVAC mode updated to {self._hvac_mode}")
 
     def UpdateHACurrentSwingMode(self):
-        # Sync current HVAC Swing mode state to HA
-        for key, value in MODES_MAPPING.get("SwUpDn").items():
-            if value == (self._acOptions["SwUpDn"]):
-                self._swing_mode = key
-        _LOGGER.debug(f"{self._name}: Swing mode updated to {self._swing_mode}")
+        # Sync current HVAC Swing mode state to HA (not all systems, e.g. ducted
+        # zone systems, report a swing position)
+        if "SwUpDn" in self._acOptions:
+            for key, value in MODES_MAPPING.get("SwUpDn").items():
+                if value == (self._acOptions["SwUpDn"]):
+                    self._swing_mode = key
+            _LOGGER.debug(f"{self._name}: Swing mode updated to {self._swing_mode}")
 
     def UpdateHACurrentSwingHorizontalMode(self):
         # Sync current HVAC Horizontal Swing mode state to HA
-        for key, value in MODES_MAPPING.get("SwingLfRig").items():
-            if value == (self._acOptions["SwingLfRig"]):
-                self._swing_horizontal_mode = key
-        _LOGGER.debug(f"{self._name}: Horizontal swing mode updated to {self._swing_horizontal_mode}")
+        if "SwingLfRig" in self._acOptions:
+            for key, value in MODES_MAPPING.get("SwingLfRig").items():
+                if value == (self._acOptions["SwingLfRig"]):
+                    self._swing_horizontal_mode = key
+            _LOGGER.debug(f"{self._name}: Horizontal swing mode updated to {self._swing_horizontal_mode}")
 
     def UpdateHAFanMode(self):
-        # Sync current HVAC Fan mode state to HA
-        if int(self._acOptions["Tur"]) == 1:
+        # Sync current HVAC Fan mode state to HA (Tur/Quiet aren't reported by all
+        # systems, e.g. ducted zone systems)
+        if "Tur" in self._acOptions and int(self._acOptions["Tur"]) == 1:
             turbo_index = self._fan_modes.index("turbo")
             self._fan_mode = self._fan_modes[turbo_index]
-        elif int(self._acOptions["Quiet"]) >= 1:
+        elif "Quiet" in self._acOptions and int(self._acOptions["Quiet"]) >= 1:
             quiet_index = self._fan_modes.index("quiet")
             self._fan_mode = self._fan_modes[quiet_index]
-        else:
+        elif "WdSpd" in self._acOptions:
             for key, value in MODES_MAPPING.get("WdSpd").items():
                 if value == (self._acOptions["WdSpd"]):
                     self._fan_mode = key
@@ -470,7 +523,9 @@ class GreeClimate(ClimateEntity):
         # Fetch current settings from HVAC
         _LOGGER.debug(f"{self._name}: Starting device state sync")
 
-        if self._has_temp_sensor is None:
+        # Capability probing below is unconfirmed on ducted zone hardware, so it's
+        # skipped for controller/zone entries rather than queried speculatively.
+        if self._zone_role is None and self._has_temp_sensor is None:
             _LOGGER.debug("Attempt to check whether device has an built-in temperature sensor")
             try:
                 temp_sensor = await self.GreeGetValues(["TemSen"])
@@ -487,7 +542,7 @@ class GreeClimate(ClimateEntity):
                     _LOGGER.debug("Device has no built-in temperature sensor")
 
         # Check if device has anti direct blow feature
-        if self._has_anti_direct_blow is None:
+        if self._zone_role is None and self._has_anti_direct_blow is None:
             _LOGGER.debug("Attempt to check whether device has an anti direct blow feature")
             try:
                 anti_direct_blow = await self.GreeGetValues(["AntiDirectBlow"])
@@ -504,7 +559,7 @@ class GreeClimate(ClimateEntity):
                     _LOGGER.debug("Device has no anti direct blow feature")
 
         # Check if device has light sensor
-        if self._has_light_sensor is None:
+        if self._zone_role is None and self._has_light_sensor is None:
             _LOGGER.debug("Attempt to check whether device has a built-in light sensor")
             try:
                 light_sensor = await self.GreeGetValues(["LigSen"])
@@ -521,7 +576,7 @@ class GreeClimate(ClimateEntity):
                     _LOGGER.debug("Device has no built-in light sensor")
 
         # Check if device has outside temperature sensor
-        if self._has_outside_temp_sensor is None:
+        if self._zone_role is None and self._has_outside_temp_sensor is None:
             _LOGGER.debug("Attempt to check whether device has an outside temperature sensor")
             try:
                 outside_temp_sensor = await self.GreeGetValues(["OutEnvTem"])
@@ -538,7 +593,7 @@ class GreeClimate(ClimateEntity):
                     _LOGGER.debug("Device has no outside temperature sensor")
 
         # Check if device has room humidity sensor
-        if self._has_room_humidity_sensor is None:
+        if self._zone_role is None and self._has_room_humidity_sensor is None:
             _LOGGER.debug("Attempt to check whether device has a room humidity sensor")
             try:
                 humidity_sensor = await self.GreeGetValues(["DwatSen"])
@@ -741,11 +796,18 @@ class GreeClimate(ClimateEntity):
 
     @property
     def supported_features(self):
-        sf = SUPPORT_FLAGS
-        if self._swing_modes:
-            sf = sf | ClimateEntityFeature.SWING_MODE
-        if self._swing_horizontal_modes:
-            sf = sf | ClimateEntityFeature.SWING_HORIZONTAL_MODE
+        if self._zone_role == ZONE_ROLE_CONTROLLER:
+            # The controller owns mode/fan speed for the whole ducted system, not its own temperature.
+            sf = ClimateEntityFeature.FAN_MODE | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
+        elif self._zone_role == ZONE_ROLE_ZONE:
+            # A zone only turns on/off and sets its own target temperature.
+            sf = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
+        else:
+            sf = SUPPORT_FLAGS
+            if self._swing_modes:
+                sf = sf | ClimateEntityFeature.SWING_MODE
+            if self._swing_horizontal_modes:
+                sf = sf | ClimateEntityFeature.SWING_HORIZONTAL_MODE
         _LOGGER.debug(f"{self._name}: supported_features() = {sf}")
         # Return the list of supported features.
         return sf
@@ -802,6 +864,14 @@ class GreeClimate(ClimateEntity):
             # do nothing if temperature is none
             if not (self._acOptions["Pow"] == 0):
                 # do nothing if HVAC is switched off
+
+                if "StTem" in self._acOptions:
+                    # Ducted zone systems are Celsius-only, encoded as StTem = target - 16.
+                    st_tem = int(target_temperature - 16)
+                    await self.SyncState({"StTem": st_tem})
+                    _LOGGER.debug(f"{self._name}: async_set_temperature: Set Temp to {target_temperature}°C -> SyncState with StTem={st_tem}")
+                    self.async_write_ha_state()
+                    return
 
                 if self._unit_of_measurement == "°C":
                     SetTem, TemRec = encode_temp_c(T=target_temperature)  # takes care of 1/2 degrees
