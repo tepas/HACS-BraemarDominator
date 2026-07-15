@@ -11,8 +11,27 @@ CONF_DISABLE_AVAILABLE_CHECK  = 'disable_available_check'
 CONF_TEMP_SENSOR_OFFSET = 'temp_sensor_offset'
 CONF_EXTRA_SCAN_NETWORKS = 'extra_scan_networks'
 CONF_EXTRA_SCAN_HOSTS = 'extra_scan_hosts'
+CONF_ZONE_ROLE = 'zone_role'
 
 MAX_UNICAST_SCAN_HOSTS = 65536
+
+# Some Gree-based ducted systems (e.g. multi-zone heat pumps) expose one
+# "controller" unit that owns power/mode/fan speed for the whole system, plus
+# up to 7 "zone" units that only turn on/off and set their own target
+# temperature. Zones are addressed as sub-devices: CONF_MAC == "<zone_mac>@<controller_mac>".
+ZONE_ROLE_CONTROLLER = 'controller'
+ZONE_ROLE_ZONE = 'zone'
+ZONE_ROLES = [ZONE_ROLE_CONTROLLER, ZONE_ROLE_ZONE]
+
+ZONE_HVAC_MODES = ["auto", "off"]
+
+# Ducted zone systems report a different property vocabulary than wall-split units.
+ZONE_OPTIONS_TO_FETCH = [
+    "Pow", "Mod", "StTem", "WdSpd", "EnSvSt", "StFahFlg", "ColdMod",
+    "HeatSvStTemMax", "CoolSvStTemMin", "TemUnit", "IndoorType", "OMod",
+    "LowDeHumi", "Quier", "RmType", "RmNum", "VavleAllOn", "CSvStTemMinFlg",
+    "HSvStTemMaxFlg", "AllErr", "InProtocol", "Demand",
+]
 
 DEFAULT_PORT = 7000
 DEFAULT_TARGET_TEMP_STEP = 1
