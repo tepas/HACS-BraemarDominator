@@ -32,6 +32,7 @@ from .const import (
     CONF_SWING_MODES,
     CONF_TEMP_SENSOR_OFFSET,
     CONF_UID,
+    CONF_ZONE_ROLE,
     DEFAULT_FAN_MODES,
     DEFAULT_HVAC_MODES,
     DEFAULT_PORT,
@@ -39,6 +40,7 @@ from .const import (
     DEFAULT_SWING_MODES,
     DOMAIN,
     OPTION_KEYS,
+    ZONE_ROLES,
 )
 
 PLATFORMS = [Platform.CLIMATE, Platform.SWITCH, Platform.NUMBER, Platform.SELECT, Platform.SENSOR]
@@ -60,6 +62,7 @@ CLIMATE_SCHEMA = vol.Schema(
         vol.Optional(CONF_SWING_HORIZONTAL_MODES, default=DEFAULT_SWING_HORIZONTAL_MODES): vol.All(cv.ensure_list, [cv.string]),
         vol.Optional(CONF_DISABLE_AVAILABLE_CHECK, default=False): cv.boolean,
         vol.Optional(CONF_TEMP_SENSOR_OFFSET): cv.boolean,
+        vol.Optional(CONF_ZONE_ROLE): vol.In(ZONE_ROLES),
     }
 )
 
