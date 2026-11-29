@@ -34,6 +34,7 @@ from .const import (
     CONF_SWING_MODES,
     CONF_TEMP_SENSOR_OFFSET,
     CONF_UID,
+    CONF_ZONE_ROLE,
     DEFAULT_FAN_MODES,
     DEFAULT_HVAC_MODES,
     DEFAULT_PORT,
@@ -42,6 +43,7 @@ from .const import (
     DOMAIN,
     MAX_UNICAST_SCAN_HOSTS,
     OPTION_KEYS,
+    ZONE_ROLES,
 )
 from .gree_protocol import test_connection, discover_gree_devices, detect_device_encryption
 
@@ -288,6 +290,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_ENCRYPTION_KEY, default=defaults.get(CONF_ENCRYPTION_KEY, "")): str,
                 vol.Optional(CONF_UID): int,
                 vol.Optional(CONF_ENCRYPTION_VERSION, default=defaults.get(CONF_ENCRYPTION_VERSION, 1)): int,
+                # Only relevant for ducted multi-zone systems: leave unset for a regular wall-split unit.
+                vol.Optional(CONF_ZONE_ROLE, description={"suggested_value": defaults.get(CONF_ZONE_ROLE)}): vol.Any(
+                    None, selector.SelectSelector(selector.SelectSelectorConfig(options=ZONE_ROLES, translation_key=CONF_ZONE_ROLE))
+                ),
             }
         )
         return self.async_show_form(step_id="manual", data_schema=data_schema, errors=errors)

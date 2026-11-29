@@ -51,7 +51,8 @@
           "mac": "MAC Address",
           "encryption_key": "Encryption Key",
           "uid": "UID",
-          "encryption_version": "Encryption Version"
+          "encryption_version": "Encryption Version",
+          "zone_role": "Multi-Zone Role (ducted systems only)"
         }
       }
     },
@@ -68,7 +69,8 @@
       "uid": "UID",
       "encryption_version": "Encryption Version",
       "disable_available_check": "Disable Available Check",
-      "temp_sensor_offset": "Temperature Sensor Offset"
+      "temp_sensor_offset": "Temperature Sensor Offset",
+      "zone_role": "Multi-Zone Role (ducted systems only)"
     }
   },
   "options": {
@@ -141,6 +143,12 @@
         "fixed_middle": "Fixed in the middle position",
         "fixed_middle_right": "Fixed in the middle-right position",
         "fixed_rightmost": "Fixed in the rightmost position"
+      }
+    },
+    "zone_role": {
+      "options": {
+        "controller": "Controller (owns power/mode/fan for a ducted multi-zone system)",
+        "zone": "Zone (a single damper/zone of a ducted multi-zone system)"
       }
     }
   },
